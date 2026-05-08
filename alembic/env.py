@@ -49,6 +49,13 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# Deterministic int64 id for the migration advisory lock. Picked once and
+# pinned: any value works as long as every replica uses the same one. We use
+# the integer part of e * 1e9 ("user-management" mnemonic) — keeps it
+# distinct from other apps that might share the same Postgres cluster.
+_MIGRATION_ADVISORY_LOCK_ID = 2718281828
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
@@ -57,15 +64,42 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            compare_type=True,
-            compare_server_default=True,
+        # Serialize concurrent migrations across replicas (Cloud Run / Dokploy
+        # can boot multiple pods that all run `alembic upgrade head` on
+        # startup). Postgres advisory locks are session-scoped and
+        # automatically released on disconnect, so they're safe even if the
+        # pod crashes mid-migration. SQLite has a single writer by design,
+        # so the lock is unnecessary there.
+        #
+        # We must take the lock in AUTOCOMMIT mode: a regular `SELECT
+        # pg_advisory_lock(...)` opens an implicit transaction that swallows
+        # the migration's own transaction (or pushes it into a savepoint),
+        # leaving DDL changes uncommitted when the connection closes.
+        dialect = connection.dialect.name
+        autocommit_conn = (
+            connection.execution_options(isolation_level="AUTOCOMMIT")
+            if dialect == "postgresql"
+            else connection
         )
+        if dialect == "postgresql":
+            autocommit_conn.exec_driver_sql(
+                f"SELECT pg_advisory_lock({_MIGRATION_ADVISORY_LOCK_ID})"
+            )
+        try:
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                compare_type=True,
+                compare_server_default=True,
+            )
 
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+        finally:
+            if dialect == "postgresql":
+                autocommit_conn.exec_driver_sql(
+                    f"SELECT pg_advisory_unlock({_MIGRATION_ADVISORY_LOCK_ID})"
+                )
 
 
 if context.is_offline_mode():
