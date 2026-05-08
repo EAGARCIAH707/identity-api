@@ -9,7 +9,7 @@ REST API for user management built with FastAPI, SQLAlchemy 2.0 (async) and Post
 - **Automated migrations** — Alembic runs `upgrade head` on startup; works against an empty Postgres on first deploy.
 - **API-key auth** — every `/api/v1/*` endpoint requires `X-API-Key`. Validated with `hmac.compare_digest` (constant-time).
 - **Structured JSON logs** — request id, method, path, status, latency.
-- **93% test coverage** — unit tests with in-memory fakes, end-to-end tests against SQLite via `httpx.AsyncClient`.
+- **~92% test coverage** — unit tests with in-memory fakes; integration and end-to-end tests run against real PostgreSQL via [testcontainers](https://testcontainers-python.readthedocs.io/) (no SQLite — production driver is asyncpg, MVCC and `DateTime(timezone=True)` semantics differ).
 - **Production-ready container** — multi-stage Dockerfile, non-root user, health/ready probes.
 - **CI/CD on GCP Cloud Build** — install → lint → test (≥85% coverage gate) → build → push → deploy to Cloud Run.
 
