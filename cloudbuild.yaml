@@ -48,6 +48,17 @@ steps:
       - ${_IMAGE}:latest
       - .
 
+  - id: scan-image
+    name: 'aquasec/trivy:latest'
+    args:
+      - image
+      - --severity
+      - CRITICAL,HIGH
+      - --exit-code
+      - '1'
+      - --ignore-unfixed
+      - ${_IMAGE}:${SHORT_SHA}
+
   - id: push-image
     name: gcr.io/cloud-builders/docker
     args: ["push", "--all-tags", "${_IMAGE}"]
@@ -63,6 +74,8 @@ steps:
         if [ -n "${_CLOUDSQL_INSTANCE}" ]; then
           EXTRA_FLAGS+=(--add-cloudsql-instances="${_CLOUDSQL_INSTANCE}")
         fi
+        # Intentional: the API is public and gated by X-API-Key (constant-time
+        # compared). Switch to --no-allow-unauthenticated if fronting with IAM/IAP.
         gcloud run deploy ${_SERVICE} \
           --image=${_IMAGE}:${SHORT_SHA} \
           --region=${_REGION} \
@@ -73,7 +86,7 @@ steps:
           --memory=512Mi \
           --min-instances=0 \
           --max-instances=5 \
-          --set-env-vars=ENVIRONMENT=prod,LOG_LEVEL=INFO,AUTO_MIGRATE_ON_STARTUP=true \
+          --set-env-vars=ENVIRONMENT=prod,LOG_LEVEL=INFO,AUTO_MIGRATE_ON_STARTUP=false \
           --set-secrets=DATABASE_URL=${_DB_SECRET}:latest,API_KEY=${_API_KEY_SECRET}:latest \
           "${EXTRA_FLAGS[@]}"
 

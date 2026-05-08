@@ -192,13 +192,31 @@ All configuration is driven by environment variables (or `.env` for local dev). 
 | `ENVIRONMENT`               | `local`                  | local / dev / staging / prod / test             |
 | `CORS_ORIGINS`              | empty                    | Comma-separated allowed origins                 |
 
-## Security notes
+## Security
 
-- API keys are compared with `hmac.compare_digest` (constant-time, mitigates timing attacks).
-- Only secured deps are used; runtime versions are pinned with upper bounds in `pyproject.toml`.
-- Container runs as a non-root user.
-- Secrets must come from the platform (Dokploy env, GCP Secret Manager); never commit `.env`.
-- Database driver supports parameterized queries by default (no raw string interpolation in queries).
+- **Constant-time API key compare** — `hmac.compare_digest` mitigates timing attacks (`infrastructure/auth/api_key.py`).
+- **Default-key abort in prod** — boot fails if `ENVIRONMENT in {prod, staging}` and `API_KEY` is a known sentinel (e.g. `change-me-in-env`). See `infrastructure/config/settings.py:_enforce_prod_safety`.
+- **`AUTO_MIGRATE_ON_STARTUP=true` forbidden in prod** — prevents the multi-replica race when several Cloud Run instances try to run Alembic concurrently. Run migrations as a pre-deploy job instead.
+- **Security headers on every response** — `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. `Strict-Transport-Security` is added in non-local environments only.
+- **Tightened CORS** — `allow_methods` and `allow_headers` are explicit allow-lists (`GET/POST/PATCH/DELETE/OPTIONS` and `Authorization, Content-Type, X-API-Key, X-Request-ID`). `cors_origins='*'` is rejected at boot for prod/staging.
+- **Container vulnerability scan** — Cloud Build runs Trivy after build, before push, with `--exit-code 1` on `HIGH`/`CRITICAL` (ignoring unfixed). See `cloudbuild.yaml`.
+- **Non-root container user** + only secured pinned dependencies.
+- **No PII in error logs** — unmapped errors log type only; the user's email or request body is never echoed.
+- **Secrets** must come from the platform (Dokploy env, GCP Secret Manager). Never commit `.env`.
+
+### Error envelope shape
+
+All error responses share a small JSON envelope:
+
+| Field        | When                                                    | Example                                  |
+|--------------|---------------------------------------------------------|------------------------------------------|
+| `code`       | always                                                  | `user_not_found`, `invalid_user_data`    |
+| `detail`     | always                                                  | `"User with id ... not found"`           |
+| `field`      | only on `invalid_user_data` when the domain identifies it | `"email"`                                |
+| `value`      | only when `field` is present (may be `null`)            | `"not-an-email"`                         |
+| `request_id` | only on `internal_error` (500)                          | UUID matching the `X-Request-ID` header  |
+
+Known mapping: `404 user_not_found`, `409 username_already_exists`/`email_already_exists`/`integrity_violation`, `422 invalid_user_data`, `500 internal_error`.
 
 ## License
 
