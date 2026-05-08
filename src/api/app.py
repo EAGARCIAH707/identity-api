@@ -37,7 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.auto_migrate_on_startup and settings.environment != "test":
-            sync_url = settings.database_url.replace("+asyncpg", "").replace("+aiosqlite", "")
+            sync_url = settings.database_url.replace("+asyncpg", "+psycopg").replace(
+                "+aiosqlite", ""
+            )
             try:
                 _run_migrations(sync_url)
                 logger.info("migrations.applied")

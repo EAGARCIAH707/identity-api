@@ -23,8 +23,12 @@ if config.config_file_name is not None:
 
 
 def _resolve_database_url() -> str:
+    """Return a sync SQLAlchemy URL for Alembic to use."""
     url = os.getenv("DATABASE_URL") or config.get_main_option("sqlalchemy.url") or ""
-    return url.replace("+asyncpg", "").replace("+aiosqlite", "")
+    # Force sync drivers so alembic can run regardless of how the app declares
+    # the URL (asyncpg / aiosqlite are async-only).
+    url = url.replace("+asyncpg", "+psycopg").replace("+aiosqlite", "")
+    return url
 
 
 config.set_main_option("sqlalchemy.url", _resolve_database_url())
