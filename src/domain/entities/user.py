@@ -5,7 +5,9 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from src.domain.exceptions import InvalidUserData
+from src.domain.value_objects.email import Email
 from src.domain.value_objects.role import Role
+from src.domain.value_objects.username import Username
 
 
 def _utcnow() -> datetime:
@@ -25,7 +27,17 @@ class User:
     updated_at: datetime
 
     def __post_init__(self) -> None:
-        self._validate()
+        # Validate via value objects; their constructors raise InvalidEmail /
+        # InvalidUsername (subclasses of InvalidUserData) on bad input. We
+        # keep the storage as primitives so HTTP serialization stays trivial.
+        Username(self.username)
+        normalized_email = Email(self.email).value
+        if self.email != normalized_email:
+            object.__setattr__(self, "email", normalized_email)
+        if not self.first_name:
+            raise InvalidUserData("first_name is required", field="first_name")
+        if not self.last_name:
+            raise InvalidUserData("last_name is required", field="last_name")
 
     @classmethod
     def create(
@@ -42,7 +54,7 @@ class User:
         return cls(
             id=uuid4(),
             username=username.strip(),
-            email=email.strip().lower(),
+            email=email.strip(),
             first_name=first_name.strip(),
             last_name=last_name.strip(),
             role=role,
@@ -64,7 +76,7 @@ class User:
         return replace(
             self,
             username=username.strip() if username is not None else self.username,
-            email=email.strip().lower() if email is not None else self.email,
+            email=email.strip() if email is not None else self.email,
             first_name=first_name.strip() if first_name is not None else self.first_name,
             last_name=last_name.strip() if last_name is not None else self.last_name,
             role=role if role is not None else self.role,
@@ -72,15 +84,11 @@ class User:
             updated_at=_utcnow(),
         )
 
-    def _validate(self) -> None:
-        if not self.username or len(self.username) < 3:
-            raise InvalidUserData("username must be at least 3 characters")
-        if len(self.username) > 50:
-            raise InvalidUserData("username must be at most 50 characters")
-        local, _, domain = self.email.partition("@")
-        if not local or not domain or "." not in domain:
-            raise InvalidUserData("email is not a valid address")
-        if not self.first_name:
-            raise InvalidUserData("first_name is required")
-        if not self.last_name:
-            raise InvalidUserData("last_name is required")
+    def activate(self) -> User:
+        return self.with_updates(active=True)
+
+    def deactivate(self) -> User:
+        return self.with_updates(active=False)
+
+    def promote_to(self, role: Role) -> User:
+        return self.with_updates(role=role)

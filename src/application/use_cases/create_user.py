@@ -11,9 +11,13 @@ class CreateUser:
         self._repository = repository
 
     async def execute(self, command: CreateUserCommand) -> User:
-        if await self._repository.exists_by_username(command.username):
+        # Best-effort pre-checks for a friendly 409 in the uncontended case.
+        # The persistence adapter is the source of truth and MUST translate
+        # IntegrityError into UsernameAlreadyExists / EmailAlreadyExists for
+        # the concurrent path.
+        if await self._repository.find_by_username(command.username) is not None:
             raise UsernameAlreadyExists(command.username)
-        if await self._repository.exists_by_email(command.email):
+        if await self._repository.find_by_email(command.email) is not None:
             raise EmailAlreadyExists(command.email)
 
         user = User.create(

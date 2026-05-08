@@ -10,12 +10,21 @@ from src.domain.value_objects.role import Role
 
 @dataclass(frozen=True, slots=True)
 class UserFilters:
+    """Domain-level filtering criteria for listing users."""
+
     role: Role | None = None
     active: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Page:
+    """Domain-level slicing primitive (limit/offset).
+
+    Lives in the port file because both filters and slicing are inputs the
+    repository needs; they are *not* HTTP-coupled — adapters translate
+    HTTP query params into these dataclasses.
+    """
+
     limit: int = 50
     offset: int = 0
 
@@ -29,7 +38,12 @@ class PaginatedUsers:
 
 
 class UserRepository(ABC):
-    """Port: persistence boundary for the User aggregate."""
+    """Port: persistence boundary for the User aggregate.
+
+    Cohesive CRUD + targeted lookups. Adapters are responsible for
+    translating storage-level integrity violations (e.g. unique-constraint
+    races) into the corresponding domain exceptions.
+    """
 
     @abstractmethod
     async def add(self, user: User) -> User: ...
@@ -47,7 +61,7 @@ class UserRepository(ABC):
     async def delete(self, user_id: UUID) -> bool: ...
 
     @abstractmethod
-    async def exists_by_username(self, username: str, exclude_id: UUID | None = None) -> bool: ...
+    async def find_by_username(self, username: str) -> User | None: ...
 
     @abstractmethod
-    async def exists_by_email(self, email: str, exclude_id: UUID | None = None) -> bool: ...
+    async def find_by_email(self, email: str) -> User | None: ...

@@ -21,19 +21,18 @@ class UpdateUser:
         if existing is None:
             raise UserNotFound(user_id)
 
-        if (
-            command.username is not None
-            and command.username != existing.username
-            and await self._repository.exists_by_username(command.username, exclude_id=user_id)
-        ):
-            raise UsernameAlreadyExists(command.username)
+        # Best-effort pre-checks; the adapter must still translate
+        # IntegrityError on update() to honour these invariants under
+        # concurrent writes.
+        if command.username is not None and command.username != existing.username:
+            collision = await self._repository.find_by_username(command.username)
+            if collision is not None and collision.id != user_id:
+                raise UsernameAlreadyExists(command.username)
 
-        if (
-            command.email is not None
-            and command.email.lower() != existing.email
-            and await self._repository.exists_by_email(command.email, exclude_id=user_id)
-        ):
-            raise EmailAlreadyExists(command.email)
+        if command.email is not None and command.email.strip().lower() != existing.email.lower():
+            collision = await self._repository.find_by_email(command.email)
+            if collision is not None and collision.id != user_id:
+                raise EmailAlreadyExists(command.email)
 
         updated = existing.with_updates(
             username=command.username,

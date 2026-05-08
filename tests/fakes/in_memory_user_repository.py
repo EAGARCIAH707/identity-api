@@ -39,15 +39,15 @@ class InMemoryUserRepository(UserRepository):
     async def delete(self, user_id: UUID) -> bool:
         return self._store.pop(user_id, None) is not None
 
-    async def exists_by_username(self, username: str, exclude_id: UUID | None = None) -> bool:
-        return any(
-            u.username == username and (exclude_id is None or u.id != exclude_id)
-            for u in self._store.values()
-        )
+    async def find_by_username(self, username: str) -> User | None:
+        for u in self._store.values():
+            if u.username == username:
+                return u
+        return None
 
-    async def exists_by_email(self, email: str, exclude_id: UUID | None = None) -> bool:
+    async def find_by_email(self, email: str) -> User | None:
         normalized = email.strip().lower()
-        return any(
-            u.email == normalized and (exclude_id is None or u.id != exclude_id)
-            for u in self._store.values()
-        )
+        for u in self._store.values():
+            if u.email.lower() == normalized:
+                return u
+        return None

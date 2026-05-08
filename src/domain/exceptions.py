@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from uuid import UUID
 
 
@@ -24,4 +26,42 @@ class EmailAlreadyExists(DomainError):
 
 
 class InvalidUserData(DomainError):
-    """Raised when invariants on a User are violated."""
+    """Raised when invariants on a User are violated.
+
+    Carries optional ``field`` and ``value`` so the API layer can render a
+    structured 422 payload (per-field error) instead of a free-form string.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        field: str | None = None,
+        value: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.field = field
+        self.value = value
+
+
+class InvalidEmail(InvalidUserData):
+    def __init__(
+        self,
+        message: str,
+        *,
+        value: str | None = None,
+        field: str | None = None,
+    ) -> None:
+        super().__init__(message, field=field or "email", value=value)
+
+
+class InvalidUsername(InvalidUserData):
+    def __init__(
+        self,
+        message: str,
+        *,
+        value: str | None = None,
+        field: str | None = None,
+    ) -> None:
+        super().__init__(message, field=field or "username", value=value)
