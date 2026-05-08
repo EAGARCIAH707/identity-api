@@ -303,13 +303,9 @@ class TestListFilters:
         )
         await client.post(
             "/api/v1/users",
-            json=_make_payload(
-                username="adm3", email="adm3@x.com", role="admin", active=False
-            ),
+            json=_make_payload(username="adm3", email="adm3@x.com", role="admin", active=False),
         )
-        await client.post(
-            "/api/v1/users", json=_make_payload(username="usr1", email="usr1@x.com")
-        )
+        await client.post("/api/v1/users", json=_make_payload(username="usr1", email="usr1@x.com"))
         await client.post(
             "/api/v1/users",
             json=_make_payload(username="usr2", email="usr2@x.com", active=False),

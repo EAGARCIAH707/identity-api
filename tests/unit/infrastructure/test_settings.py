@@ -10,9 +10,7 @@ from src.infrastructure.config.settings import Settings
 class TestApiKeySentinelAbort:
     # Only sentinels with len >= 8 — shorter ones are rejected by the
     # min_length=8 Field validator before reaching the model_validator.
-    @pytest.mark.parametrize(
-        "sentinel", ["change-me-in-env", "change-me", "changeme", "password"]
-    )
+    @pytest.mark.parametrize("sentinel", ["change-me-in-env", "change-me", "changeme", "password"])
     @pytest.mark.parametrize("environment", ["prod", "staging"])
     def test_rejects_sentinel_api_key_in_prod_or_staging(
         self, sentinel: str, environment: str

@@ -1,11 +1,13 @@
 substitutions:
   _REGION: us-central1
-  _REPOSITORY: user-management
   _SERVICE: user-management-api
-  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE}
   _DB_SECRET: user-management-db-url
   _API_KEY_SECRET: user-management-api-key
   _CLOUDSQL_INSTANCE: ""
+  # Cloud Build does not expand nested substitutions in defaults, so the full
+  # image path is composed inside each step using $PROJECT_ID and the literal
+  # repository "user-management" (created with `gcloud artifacts repositories
+  # create user-management`).
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -13,7 +15,7 @@ options:
 
 steps:
   - id: install-deps
-    name: ghcr.io/astral-sh/uv:0.11-python3.12-bookworm
+    name: ghcr.io/astral-sh/uv:python3.12-bookworm
     entrypoint: bash
     args:
       - -c
@@ -22,7 +24,7 @@ steps:
         VIRTUAL_ENV=.venv uv pip install -e ".[dev]"
 
   - id: lint
-    name: ghcr.io/astral-sh/uv:0.11-python3.12-bookworm
+    name: ghcr.io/astral-sh/uv:python3.12-bookworm
     entrypoint: bash
     args:
       - -c
@@ -31,7 +33,7 @@ steps:
         VIRTUAL_ENV=.venv .venv/bin/ruff format --check src tests
 
   - id: tests
-    name: ghcr.io/astral-sh/uv:0.11-python3.12-bookworm
+    name: ghcr.io/astral-sh/uv:python3.12-bookworm
     entrypoint: bash
     args:
       - -c
@@ -48,9 +50,9 @@ steps:
     args:
       - build
       - -t
-      - ${_IMAGE}:${SHORT_SHA}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:${BUILD_ID}
       - -t
-      - ${_IMAGE}:latest
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:latest
       - .
 
   - id: scan-image
@@ -62,11 +64,14 @@ steps:
       - --exit-code
       - '1'
       - --ignore-unfixed
-      - ${_IMAGE}:${SHORT_SHA}
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:${BUILD_ID}
 
   - id: push-image
     name: gcr.io/cloud-builders/docker
-    args: ["push", "--all-tags", "${_IMAGE}"]
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}
 
   - id: deploy-cloud-run
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -82,7 +87,7 @@ steps:
         # Intentional: the API is public and gated by X-API-Key (constant-time
         # compared). Switch to --no-allow-unauthenticated if fronting with IAM/IAP.
         gcloud run deploy ${_SERVICE} \
-          --image=${_IMAGE}:${SHORT_SHA} \
+          --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:${BUILD_ID} \
           --region=${_REGION} \
           --platform=managed \
           --allow-unauthenticated \
@@ -96,7 +101,7 @@ steps:
           "${EXTRA_FLAGS[@]}"
 
 images:
-  - ${_IMAGE}:${SHORT_SHA}
-  - ${_IMAGE}:latest
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:${BUILD_ID}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/user-management/${_SERVICE}:latest
 
 timeout: 1200s

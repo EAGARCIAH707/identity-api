@@ -59,9 +59,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-def pytest_collection_modifyitems(
-    config: pytest.Config, items: list[pytest.Item]
-) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     run_integration = config.getoption("--run-integration") or os.environ.get(
         "RUN_INTEGRATION"
     ) in {"1", "true", "yes"}
