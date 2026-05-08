@@ -16,9 +16,14 @@ async def health() -> dict[str, str]:
 
 @router.get("/ready", summary="Readiness probe (checks DB)")
 async def ready(database: Database = Depends(get_database)) -> dict[str, str]:
+    # Pure connectivity probe: open a connection, run SELECT 1, close.
+    # We deliberately do NOT verify alembic head — schema-version checks are
+    # too expensive for a readiness probe (called every few seconds by the
+    # orchestrator) and a stale-schema replica is a deploy concern, not a
+    # readiness concern.
     try:
-        async with database.session() as session:
-            await session.execute(text("SELECT 1"))
+        async with database.engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

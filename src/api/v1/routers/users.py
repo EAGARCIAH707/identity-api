@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from typing import Annotated, Any
+from urllib.parse import urlencode
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from src.api.v1.dependencies import (
     get_create_user,
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-COMMON_RESPONSES = {
+COMMON_RESPONSES: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "Missing or invalid API key"},
     422: {"model": ErrorResponse, "description": "Validation error"},
 }
@@ -68,6 +69,37 @@ async def create_user(
     return UserRead.from_entity(user)
 
 
+def _build_link_header(
+    request: Request,
+    *,
+    total: int,
+    limit: int,
+    offset: int,
+    extra_params: dict[str, str],
+) -> str:
+    """Build an RFC 8288 Link header for pagination."""
+    base_url = str(request.url.remove_query_params(["limit", "offset"]))
+    sep = "&" if "?" in base_url else "?"
+
+    def _link(target_offset: int, rel: str) -> str:
+        params = {**extra_params, "limit": str(limit), "offset": str(target_offset)}
+        return f'<{base_url}{sep}{urlencode(params)}>; rel="{rel}"'
+
+    parts: list[str] = []
+    parts.append(_link(0, "first"))
+
+    last_offset = max(((total - 1) // limit) * limit, 0) if total > 0 else 0
+    parts.append(_link(last_offset, "last"))
+
+    if offset + limit < total:
+        parts.append(_link(offset + limit, "next"))
+    if offset > 0:
+        prev_offset = max(offset - limit, 0)
+        parts.append(_link(prev_offset, "prev"))
+
+    return ", ".join(parts)
+
+
 @router.get(
     "",
     response_model=UserList,
@@ -75,15 +107,40 @@ async def create_user(
     summary="List users (paginated)",
 )
 async def list_users(
+    request: Request,
+    response: Response,
     use_case: Annotated[ListUsers, Depends(get_list_users)],
     role: Role | None = Query(default=None, description="Filter by role"),
     active: bool | None = Query(default=None, description="Filter by active status"),
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    limit: int = Query(
+        default=50,
+        ge=1,
+        le=200,
+        description="Maximum number of items to return per page (1-200).",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Number of items to skip from the beginning of the result set.",
+    ),
 ) -> UserList:
     result = await use_case.execute(
         UserFilters(role=role, active=active),
         Page(limit=limit, offset=offset),
+    )
+    extra_params: dict[str, str] = {}
+    if role is not None:
+        extra_params["role"] = role.value
+    if active is not None:
+        extra_params["active"] = "true" if active else "false"
+
+    response.headers["X-Total-Count"] = str(result.total)
+    response.headers["Link"] = _build_link_header(
+        request,
+        total=result.total,
+        limit=result.limit,
+        offset=result.offset,
+        extra_params=extra_params,
     )
     return UserList(
         items=[UserRead.from_entity(u) for u in result.items],
@@ -153,6 +210,13 @@ async def delete_user(
     user_id: UUID,
     use_case: Annotated[DeleteUser, Depends(get_delete_user)],
 ) -> Response:
+    """Delete a user by id.
+
+    Returns 404 when the user does not exist. Some teams prefer a strictly
+    idempotent 204-always; we deliberately return 404 so observability tools
+    can distinguish "deleted now" from "already gone" — useful for auditing
+    and detecting client-side bugs that retry blindly.
+    """
     await use_case.execute(user_id)
     logger.info("user.deleted", extra={"user_id": str(user_id)})
     return Response(status_code=status.HTTP_204_NO_CONTENT)

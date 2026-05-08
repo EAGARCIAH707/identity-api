@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.error_handlers import register_exception_handlers
-from src.api.middleware import RequestContextMiddleware
+from src.api.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
 from src.api.v1.routers.health import router as health_router
 from src.api.v1.routers.users import router as users_router
 from src.infrastructure.auth.api_key import api_key_dependency
@@ -17,6 +17,9 @@ from src.infrastructure.logging.setup import configure_logging
 from src.infrastructure.persistence.sqlalchemy.session import Database
 
 logger = logging.getLogger(__name__)
+
+_ALLOWED_HEADERS = ["Authorization", "Content-Type", "X-API-Key", "X-Request-ID"]
+_ALLOWED_METHODS = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
 
 
 def _run_migrations(database_url: str) -> None:
@@ -70,10 +73,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=settings.cors_origins,
             allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_methods=_ALLOWED_METHODS,
+            allow_headers=_ALLOWED_HEADERS,
         )
 
+    app.add_middleware(
+        SecurityHeadersMiddleware,
+        enable_hsts=settings.environment not in {"local", "test"},
+    )
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
 

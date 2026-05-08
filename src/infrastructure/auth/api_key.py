@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+from collections.abc import Awaitable, Callable
 
 from fastapi import HTTPException, Security, status
 from fastapi.security import APIKeyHeader
@@ -12,7 +13,9 @@ def _scheme(settings: Settings) -> APIKeyHeader:
     return APIKeyHeader(name=settings.api_key_header, auto_error=False)
 
 
-def api_key_dependency(settings: Settings | None = None):
+def api_key_dependency(
+    settings: Settings | None = None,
+) -> Callable[[str | None], Awaitable[None]]:
     settings = settings or get_settings()
     header_scheme = _scheme(settings)
 
@@ -21,7 +24,7 @@ def api_key_dependency(settings: Settings | None = None):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or missing API key",
-                headers={"WWW-Authenticate": settings.api_key_header},
+                headers={"WWW-Authenticate": 'ApiKey realm="user-management"'},
             )
 
     return _verify
