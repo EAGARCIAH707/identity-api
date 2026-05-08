@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, String, Uuid, func
+from sqlalchemy import Boolean, DateTime, Index, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.infrastructure.persistence.sqlalchemy.base import Base
@@ -28,3 +28,5 @@ class UserModel(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+    __table_args__ = (Index("ix_users_role_active", "role", "active"),)
